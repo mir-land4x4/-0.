@@ -1,0 +1,113 @@
+#include <ESP8266WiFi.h>
+#include <ESP8266WebServer.h>
+
+const char* ssid = "iPhone";
+const char* password = "qwerty2510";
+
+const int LDR_PIN = A0;
+const int LED1_PIN = 12;
+const int LED2_PIN = 13;
+const int LED3_PIN = 14;
+
+bool ledStates[3] = {LOW, LOW, LOW};
+
+ESP8266WebServer server(80);
+
+int readLuxValue() {
+  return analogRead(LDR_PIN);
+}
+
+void setupPins() {
+  pinMode(LED1_PIN, OUTPUT);
+  pinMode(LED2_PIN, OUTPUT);
+  pinMode(LED3_PIN, OUTPUT);
+
+  digitalWrite(LED1_PIN, ledStates[0]);
+  digitalWrite(LED2_PIN, ledStates[1]);
+  digitalWrite(LED3_PIN, ledStates[2]);
+}
+
+String createHtmlPage() {
+  int lux = readLuxValue();
+
+  String html = "<!DOCTYPE html><html><head><meta charset='UTF-8'>";
+  html += "<meta name='viewport' content='width=device-width, initial-scale=1'>";
+  html += "<title>ESP8266 Web Control</title>";
+  html += "<style>";
+  html += "body { font-family: Arial; text-align: center; margin-top: 20px; }";
+  html += ".led-status { margin: 10px; padding: 15px; border: 2px solid #ccc; display: inline-block; border-radius: 8px; }";
+  html += "button { padding: 10px 20px; font-size: 16px; margin: 5px; cursor: pointer; }";
+  html += "</style></head><body>";
+
+  html += "<h1>Сбор данных с LDR</h1>";
+  html += "<p>Текущее сырое значение АЦП (0-1023): <b>" + String(lux) + "</b></p>";
+
+  html += "<h1>Управление светодиодами</h1>";
+
+  for (int i = 0; i < 3; i++) {
+    String status = (ledStates[i] == HIGH) ? "ВКЛ" : "ВЫКЛ";
+    String color = (ledStates[i] == HIGH) ? "green" : "red";
+
+    html += "<div class='led-status' style='border-color:" + color + ";'>";
+    html += "<h3>LED " + String(i + 1) + "</h3>";
+    html += "<p>Статус: <span style='color:" + color + ";'><b>" + status + "</b></span></p>";
+    html += "<a href='/led?num=" + String(i + 1) + "&action=ON'><button>ВКЛ</button></a>";
+    html += "<a href='/led?num=" + String(i + 1) + "&action=OFF'><button>ВЫКЛ</button></a>";
+    html += "</div>";
+  }
+
+  html += "</body></html>";
+
+  return html;
+}
+
+void handleRoot() {
+  server.send(200, "text/html; charset=utf-8", createHtmlPage());
+}
+
+void handleLedControl() {
+  if (server.hasArg("num") && server.hasArg("action")) {
+    int ledIndex = server.arg("num").toInt() - 1;
+    String action = server.arg("action");
+
+    if (ledIndex >= 0 && ledIndex < 3) {
+      if (action == "ON") {
+        ledStates[ledIndex] = HIGH;
+      } else if (action == "OFF") {
+        ledStates[ledIndex] = LOW;
+      }
+
+      int pin = (ledIndex == 0) ? LED1_PIN : (ledIndex == 1) ? LED2_PIN : LED3_PIN;
+      digitalWrite(pin, ledStates[ledIndex]);
+    }
+  }
+
+  server.sendHeader("Location", "/");
+  server.send(303);
+}
+
+void setup() {
+  Serial.begin(115200);
+  setupPins();
+
+  WiFi.begin(ssid, password);
+  Serial.print("Подключение к WiFi");
+
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+
+  Serial.println();
+  Serial.print("IP address: ");
+  Serial.println(WiFi.localIP());
+
+  server.on("/", handleRoot);
+  server.on("/led", handleLedControl);
+  server.begin();
+  Serial.println("HTTP server started");
+}
+
+void loop() {
+  server.handleClient();
+}
